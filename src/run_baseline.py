@@ -197,7 +197,7 @@ def main():
         torch.cuda.reset_peak_memory_stats()
         torch.cuda.synchronize()
         start = time.perf_counter()
-        with torch.inference_mode():
+        with (torch.no_grad() if method == "lora" else torch.inference_mode()):
             result = pipe(**kwargs)
         torch.cuda.synchronize()
         elapsed = time.perf_counter() - start
