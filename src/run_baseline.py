@@ -1,7 +1,7 @@
 """Run IP-Adapter, LoRA or text+ControlNet with the same stored noise.
 
 A dry run validates configuration and data without importing model libraries.
-A real run requires a CUDA GPU. No generated result is bundled with this project.
+A real run requires a CUDA GPU. Saved results are verified before resuming.
 """
 from __future__ import annotations
 
@@ -51,6 +51,8 @@ def main():
     p.add_argument("--config", default="configs/baseline.json")
     p.add_argument("--split", choices=["all", "dev", "test"], default="all")
     p.add_argument("--limit", type=int, help="Limit photos for a smoke test; not a complete baseline")
+    p.add_argument("--photo-id", type=int, help="One manifest photograph for a live demo")
+    p.add_argument("--seed", type=int, help="One of the configured seeds for a live demo")
     p.add_argument("--dry-run", action="store_true")
     args = p.parse_args()
     cfg = read_json(args.config)
@@ -65,8 +67,13 @@ def main():
         raise ValueError("--limit must be positive")
     manifest = read_json(cfg["photos_manifest"])
     rows = [r for r in manifest["images"] if args.split == "all" or r["split"] == args.split]
+    if args.photo_id is not None:
+        rows = [r for r in rows if r["id"] == args.photo_id]
     if args.limit:
         rows = rows[:args.limit]
+    if args.seed is not None and args.seed not in cfg["seeds"]:
+        raise ValueError("--seed must be one of the configured seeds")
+    selected_seeds = [args.seed] if args.seed is not None else cfg["seeds"]
     if not rows:
         raise ValueError("Empty selection")
     verify_files(rows)
@@ -82,7 +89,7 @@ def main():
         for seed in cfg["seeds"]:
             _, path = latent_for(row["id"], seed, cfg["resolution"])
             noises.append({"photo_id": row["id"], "seed": seed, "path": str(path), "sha256": sha256(path)})
-    print(f"{method}: {len(rows)} photos x {len(cfg['seeds'])} seeds = {len(rows) * len(cfg['seeds'])} images")
+    print(f"{method}: {len(rows)} photos x {len(selected_seeds)} seeds = {len(rows) * len(selected_seeds)} images")
     if args.dry_run:
         write_json("outputs/dry_run.json", {"status": "VALIDATED_WITHOUT_GENERATION", "config": cfg,
                                            "noise": noises, "weights": values})
@@ -117,7 +124,10 @@ def main():
         if not lora_files:
             raise FileNotFoundError("No LoRA .safetensors found")
         signature_data["lora_files"] = {str(f): sha256(f) for f in lora_files}
-    fingerprint = canonical_hash(signature_data)
+    # Colab may change its host kernel after reconnecting to the same numerical environment.
+    fingerprint_data = dict(signature_data)
+    fingerprint_data["environment"] = {key: value for key, value in env.items() if key != "platform"}
+    fingerprint = canonical_hash(fingerprint_data)
     out = Path("outputs") / cfg["experiment"]
     out.mkdir(parents=True, exist_ok=True)
     manifest_out = out / "run.json"
@@ -126,6 +136,7 @@ def main():
     write_json(manifest_out, {**signature_data, "fingerprint": fingerprint,
                              "status": "RUNNING", "updated_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
                              "selected_split": args.split, "limited_photos": args.limit,
+                             "selected_photo_id": args.photo_id, "selected_seed": args.seed,
                              "adapter_weights": values, "noise": noises})
     dtype = torch.float16
     controlnet = ControlNetModel.from_pretrained(cfg["controlnet_model"],
@@ -136,6 +147,12 @@ def main():
     # Keep the checkpoint's safety checker; flagged outputs are recorded, never silently replaced.
     pipe.scheduler = DDIMScheduler.from_config(pipe.scheduler.config)
     if method == "ip_adapter":
+        from transformers import CLIPVisionModelWithProjection
+        # Diffusers does not forward the adapter revision to its automatic encoder loader.
+        image_encoder = CLIPVisionModelWithProjection.from_pretrained(
+            cfg["ip_adapter_model"], subfolder="models/image_encoder",
+            revision=lock[cfg["ip_adapter_model"]], torch_dtype=dtype, use_safetensors=True)
+        pipe.register_modules(image_encoder=image_encoder)
         pipe.load_ip_adapter(cfg["ip_adapter_model"], subfolder="models",
             weight_name=cfg["ip_adapter_weight"], image_encoder_folder="image_encoder",
             revision=lock[cfg["ip_adapter_model"]])
@@ -191,10 +208,10 @@ def main():
 
     if cfg["warmup"]:
         print("Warm-up; its output is excluded from measurements")
-        generate(rows[0], cfg["seeds"][0])
+        generate(rows[0], selected_seeds[0])
     try:
         for row in rows:
-            for seed in cfg["seeds"]:
+            for seed in selected_seeds:
                 name = f"{row['id']:012d}_s{seed}"
                 png, meta = out / f"{name}.png", out / f"{name}.json"
                 if png.exists() and meta.exists():

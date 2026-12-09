@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Визуальная оценка переноса стиля</title>
+<style>
+:root{color-scheme:light;font-family:Inter,Arial,sans-serif;color:#202627;background:#f4f3ef}
+body{max-width:1160px;margin:auto;padding:28px 20px}
+h1{font-size:28px;margin-top:0}h2{font-size:20px;margin-top:0}p{line-height:1.55}
+section{background:white;border:1px solid #d5d8d2;border-radius:8px;padding:24px;margin:20px 0}
+.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+figure{margin:0}img{width:100%;display:block}figcaption{font-size:13px;margin:8px 0;line-height:1.4}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:20px;max-width:940px}
+.controls{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:20px 0}
+label{display:block;font-weight:bold;line-height:1.4}
+select,input,textarea,button{font:inherit;border:1px solid #909b95;border-radius:4px;padding:10px;box-sizing:border-box}
+select,textarea{width:100%;margin-top:7px;background:white}textarea{min-height:75px}
+small{display:block;font-weight:normal;line-height:1.5;margin:6px 0;color:#43524c}
+button{background:#225645;color:white;cursor:pointer}button:disabled{opacity:.5;cursor:default}
+.notes{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+#progress{font-variant-numeric:tabular-nums;margin-left:20px}
+#status{color:#8e2d20}
+footer{position:sticky;bottom:0;background:#f4f3efee;padding:16px 0;backdrop-filter:blur(8px)}
+@media(max-width:700px){.grid{grid-template-columns:repeat(3,1fr)}.notes,.controls{grid-template-columns:1fr}.pair{gap:10px}section{padding:14px}}
+</style>
+</head>
+<body>
+<h1>Визуальная оценка переноса стиля</h1>
+<p>Для каждой пары оцените палитру, характер мазка и передачу света по пятибалльной шкале. Ориентируйтесь на примеры импрессионизма ниже. Название метода скрыто. Все пары показаны в перемешанном порядке.</p>
+<section>
+<h2>Примеры целевого стиля</h2>
+<p>Первый образец подаётся в IP-Adapter. Остальные пять картин отложены при подготовке обучающего набора. По ним оценивается более общий характер выбранного стиля.</p>
+<div class="grid" id="references"></div>
+<p><strong>1</strong> — признак практически отсутствует. <strong>2</strong> — слабое сходство. <strong>3</strong> — частичное сходство. <strong>4</strong> — выраженное сходство. <strong>5</strong> — убедительное сходство с образцами.</p>
+<p>При оценке палитры учитывайте цветовые отношения, при оценке мазка — видимые живописные штрихи, при оценке света — цветные тени, мягкость и атмосферу освещения. Оценивайте каждый признак отдельно. Сходство изображённого сюжета со стилевым образцом фиксируйте в заметках об объектах.</p>
+<label>Оценщик <input id="rater" autocomplete="name" placeholder="Имя или постоянный псевдоним"></label>
+<p><label>Продолжить из сохранённого CSV <input id="import" type="file" accept=".csv,text/csv"></label></p>
+</section>
+<div id="cards"></div>
+<footer><button id="export">Сохранить оценки CSV</button><span id="progress"></span><p id="status"></p></footer>
+<script>
+const data = /*DATA*/ null;
+const storeKey = "style-review-" + data.cards.map(r => r[0]).join("-");
+let saved = {};
+try {
+  saved = JSON.parse(localStorage.getItem(storeKey) || "{}");
+} catch (e) {}
+const assets = data.assets.map(s => "data:image/jpeg;base64," + s);
+const refs = document.getElementById("references");
+data.refs.forEach((v, i) => {
+  const f = document.createElement("figure"),
+    im = document.createElement("img"),
+    cap = document.createElement("figcaption");
+  im.src = assets[v];
+  im.alt = i === 0 ? "Референс IP-Adapter" : "Отложенная картина";
+  cap.textContent = i === 0 ? "Референс IP-Adapter" : "Отложенная картина";
+  f.append(im, cap);
+  refs.append(f);
+});
+const criteria = [
+  ["palette", "Палитра"],
+  ["brush", "Мазок"],
+  ["light", "Свет"]
+];
+const noteFields = [
+  ["retained", "Какие исходные объекты сохранились", "Отметьте главные объекты и их форму. Укажите утраченные объекты."],
+  ["appeared", "Какие объекты или детали появились", "Отметьте детали, напоминающие стилевой референс. Если их нет, напишите «Нет»."]
+];
+const states = {};
+document.getElementById("rater").value = saved.rater || "";
+data.cards.forEach(([id, source, result], i) => {
+  const s = document.createElement("section"),
+    pair = document.createElement("div");
+  pair.className = "pair";
+  s.dataset.id = id;
+  states[id] = {};
+  [
+    [source, "Исходная фотография"],
+    [result, "Результат"]
+  ].forEach(([v, label]) => {
+    const f = document.createElement("figure"),
+      im = document.createElement("img"),
+      cap = document.createElement("figcaption");
+    im.src = assets[v];
+    im.alt = label;
+    im.loading = "lazy";
+    cap.textContent = label;
+    f.append(im, cap);
+    pair.append(f);
+  });
+  s.append(pair);
+  const controls = document.createElement("div");
+  controls.className = "controls";
+  criteria.forEach(([field, title]) => {
+    const label = document.createElement("label"),
+      select = document.createElement("select");
+    label.textContent = title;
+    [
+      ["", "Выберите оценку"], ...Array.from({
+        length: 5
+      }, (_, i) => [String(i + 1), String(i + 1)])
+    ].forEach(([v, t]) => {
+      const o = document.createElement("option");
+      o.value = v;
+      o.textContent = t;
+      select.append(o);
+    });
+    select.value = saved[id]?.[field] || "";
+    select.setAttribute("aria-label", title + " для пары " + (i + 1));
+    states[id][field] = select;
+    select.addEventListener("change", persist);
+    label.append(select);
+    controls.append(label);
+  });
+  s.append(controls);
+  const notes = document.createElement("div");
+  notes.className = "notes";
+  noteFields.forEach(([field, title, hint]) => {
+    const label = document.createElement("label"),
+      text = document.createElement("textarea"),
+      help = document.createElement("small");
+    label.textContent = title;
+    help.textContent = hint;
+    text.value = saved[id]?.[field] || "";
+    states[id][field] = text;
+    text.addEventListener("input", persist);
+    label.append(help, text);
+    notes.append(label);
+  });
+  s.append(notes);
+  document.getElementById("cards").append(s);
+});
+
+function current() {
+  const out = {
+    rater: document.getElementById("rater").value.trim()
+  };
+  for (const [id, fields] of Object.entries(states)) {
+    out[id] = {};
+    for (const [k, v] of Object.entries(fields)) {
+      out[id][k] = v.value.trim();
+    }
+  }
+  return out;
+}
+
+function persist() {
+  const out = current();
+  let count = 0;
+  for (const id of Object.keys(states)) {
+    if (Object.values(out[id]).every(Boolean)) count++;
+  }
+  document.getElementById("progress").textContent = "Заполнено " + count + " из " + data.cards.length + (count === data.cards.length && out.rater ? " — готово к анализу" : " — можно сохранить черновик");
+
+  try {
+    localStorage.setItem(storeKey, JSON.stringify(out));
+  } catch (e) {
+    document.getElementById("status").textContent = "Браузер блокирует сохранение черновика. Оставьте страницу открытой до выгрузки CSV.";
+  }
+}
+document.getElementById("rater").addEventListener("input", persist);
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [],
+    cell = "",
+    quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === '"') {
+      if (quoted && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (!quoted && char === ',') {
+      row.push(cell);
+      cell = "";
+    } else if (!quoted && (char === '\n' || char === '\r')) {
+      if (char === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else {
+      cell += char;
+    }
+  }
+  if (quoted) throw new Error("Незакрытые кавычки в CSV.");
+  if (cell || row.length) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+document.getElementById("import").addEventListener("change", async event => {
+  try {
+    const file = event.target.files[0];
+    if (!file) return;
+    const rows = parseCsv((await file.text()).replace(/^\uFEFF/, ""));
+    const header = rows.shift(),
+      required = ["id", "palette", "brush", "light", "retained", "appeared", "rater"];
+    if (!header || required.some(k => !header.includes(k))) throw new Error("Ожидается CSV, сохранённый из этой формы.");
+    const imported = {};
+    let names = new Set();
+    for (const cells of rows) {
+      const rec = Object.fromEntries(header.map((h, i) => [h, cells[i] || ""]));
+      if (!states[rec.id] || imported[rec.id]) throw new Error("ID принадлежат другой форме или повторяются.");
+      if (criteria.some(([k]) => rec[k] && !["1", "2", "3", "4", "5"].includes(rec[k]))) throw new Error("Оценки должны быть целыми числами от 1 до 5.");
+      imported[rec.id] = rec;
+      if (rec.rater.trim()) names.add(rec.rater.trim());
+    }
+    if (Object.keys(imported).length !== data.cards.length || names.size > 1) throw new Error("CSV содержит другой набор пар или нескольких оценщиков.");
+    for (const [id, rec] of Object.entries(imported)) {
+      for (const [field, input] of Object.entries(states[id])) input.value = rec[field];
+    }
+    document.getElementById("rater").value = [...names][0] || "";
+    document.getElementById("status").textContent = "Оценки восстановлены.";
+    persist();
+  } catch (error) {
+    document.getElementById("status").textContent = error.message;
+  }
+});
+
+document.getElementById("export").addEventListener("click", () => {
+  const values = current(),
+    fields = ["id", "palette", "brush", "light", "retained", "appeared", "rater"];
+  const quote = v => '"' + String(v ?? "").replaceAll('"', '""') + '"';
+  const rows = [fields, ...data.cards.map(([id]) => [id, values[id].palette, values[id].brush, values[id].light, values[id].retained, values[id].appeared, values.rater])];
+  const blob = new Blob(["\ufeff" + rows.map(r => r.map(quote).join(",")).join("\r\n")], {
+    type: "text/csv;charset=utf-8"
+  });
+  const url = URL.createObjectURL(blob),
+    a = document.createElement("a");
+  a.href = url;
+  a.download = data.stem + "_ratings.csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+});
+persist();
+</script>
+</body>
+</html>

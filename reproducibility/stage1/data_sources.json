@@ -1,0 +1,9 @@
+{
+  "coco_base_url": "https://s3.amazonaws.com/images.cocodataset.org",
+  "wikiart_repository": "huggan/wikiart",
+  "wikiart_revision": "d559852d2b232e0fcf195e775866964f0564f2b5",
+  "wikiart_fragment": "data/train-00000-of-00072.parquet",
+  "wikiart_fragment_sha256": "04a2de8091c0e25704f736bb64073366ca0db1bc50a6104288188f19d694d069",
+  "restoration": "Decode source image; re-encode JPEG using Pillow defaults to reproduce Dataset Viewer; EXIF correction; RGB; ImageOps.fit Lanczos 512x512 centered; PNG.",
+  "validation": "All 45 style PNGs, 25 content PNGs, 25 Canny PNGs and 75 NumPy latents matched saved SHA-256 on 2026-12-09."
+}

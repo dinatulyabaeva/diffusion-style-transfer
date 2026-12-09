@@ -4,8 +4,8 @@ from pathlib import Path
 from .common import read_json, write_json
 
 
-def main():
-    base = read_json("configs/baseline.json")
+def experiment_configs(base: dict) -> list[dict]:
+    """The fourteen predeclared configurations, shared by both stage runners."""
     configs = []
     control = deepcopy(base)
     control.update(experiment="control_only", method="control_only")
@@ -29,6 +29,11 @@ def main():
             if method == "lora":
                 c["lora_path"] = "outputs/lora_r4"
             configs.append(c)
+    return configs
+
+
+def main():
+    configs = experiment_configs(read_json("configs/baseline.json"))
     for c in configs:
         write_json(Path("configs/experiments") / (c["experiment"] + ".json"), c)
     print(f"Prepared {len(configs)} dev configurations. Run on dev (5 photos), not the final test set.")

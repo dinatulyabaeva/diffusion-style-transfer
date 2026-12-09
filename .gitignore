@@ -19,3 +19,14 @@ wandb/
 runs/
 *.zip
 .DS_Store
+
+configs/stage2/
+configs/stage2_demo/
+results/stage2/*review*.html
+results/stage2/baseline_*.html
+metric_check/
+submission/
+*.tmp
+
+/data
+/outputs

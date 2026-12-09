@@ -1,7 +1,7 @@
 """Download a small WikiArt subset and COCO val2017 photographs.
 
-No dataset is included in the delivered archive. Network access is needed.
-WikiArt is sampled from a bounded Dataset Viewer scan, NOT the full corpus.
+Saved manifests take precedence for the original experiment.
+New selections use a bounded Dataset Viewer scan.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from .common import canny_edges, edge_rgb, read_json, sha256, square_image, veri
 
 API = "https://datasets-server.huggingface.co"
 WIKIART = "huggan/wikiart"
-COCO_ARCHIVE = "https://images.cocodataset.org/annotations/annotations_trainval2017.zip"
+COCO_ARCHIVE = "https://s3.amazonaws.com/images.cocodataset.org/annotations/annotations_trainval2017.zip"
 
 
 def session() -> requests.Session:
@@ -195,10 +195,8 @@ def prepare_coco(s, count=25, dev_count=5, seed=2026) -> None:
     selected = random.Random(seed).sample(images, count)
     records = []
     for i, row in enumerate(selected):
-        url = row.get("coco_url") or f"https://images.cocodataset.org/val2017/{row['file_name']}"
-        url = url.replace("http://", "https://", 1)
+        url = f"https://s3.amazonaws.com/images.cocodataset.org/val2017/{row['file_name']}"
         raw = Path("data/coco/raw") / row["file_name"]
-        url = url.replace("https://images.cocodataset.org/","http://images.cocodataset.org/")
         download(s, url, raw)
         with Image.open(raw) as image:
             processed = square_image(image, 512)
@@ -226,6 +224,10 @@ def main():
     p.add_argument("--only", choices=["all", "wikiart", "coco"], default="all")
     p.add_argument("--max-scan", type=int, default=5000)
     args = p.parse_args()
+    if Path("reproducibility/stage1/coco_manifest.json").is_file():
+        from stage2.prepare_data import restore
+        restore(args.only)
+        return
     s = session()
     if args.only in {"all", "wikiart"}:
         prepare_wikiart(s, max_scan=args.max_scan)
